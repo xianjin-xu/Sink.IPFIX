@@ -1,0 +1,25 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.14.36705.20
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Sink.IPFIX.Receiver", "Sink.IPFIX.Receiver.csproj", "{B1C0E4BB-595F-495A-84D7-ECB8F272523F}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{B1C0E4BB-595F-495A-84D7-ECB8F272523F}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B1C0E4BB-595F-495A-84D7-ECB8F272523F}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B1C0E4BB-595F-495A-84D7-ECB8F272523F}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B1C0E4BB-595F-495A-84D7-ECB8F272523F}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ExtensibilityGlobals) = postSolution
+		SolutionGuid = {E1958BC8-88D7-4A47-B5A5-DDFECFA1491F}
+	EndGlobalSection
+EndGlobal

@@ -40,7 +40,7 @@ public  class BytesDecoderService
         //_logger?.LogInformation("Received packet: {PacketHex} from {Remote}", BitConverter.ToString(packet).Replace("-", " "), remote);
 
         // 检查版本号
-        ushort version = DecoderHelper.ReadUInt16(packet, 0);
+        ushort version = DecodeParser.ReadUInt16(packet, 0);
         switch (version)
         {
             case 9:

@@ -129,16 +129,16 @@ public class IPFIXReceiverService : IHostedService
     /// <returns></returns>
     private async Task HandleMessageAsync(IPFIXMessageEntry messageEntry, CancellationToken cancellationToken)
     {
-        // 这里可以添加具体的业务逻辑处理
-        _logger.LogInformation("Processing IPFIX message v{Version} from {RemoteEndPoint} with {DataRecordCount} data records",
-            messageEntry.Version, messageEntry.RemoteEndPoint, messageEntry.DataRecords.Count);
+        //// 这里可以添加具体的业务逻辑处理
+        //_logger.LogInformation("Processing IPFIX message v{Version} from {RemoteEndPoint} with {DataRecordCount} data records",
+        //    messageEntry.Version, messageEntry.RemoteEndPoint, messageEntry.DataRecords.Count);
 
-        // 示例：打印一些关键信息
-        foreach (var record in messageEntry.DataRecords)
-        {
-            var values = string.Join(", ", record.Values.Select(kv => $"{kv.Key}={kv.Value}"));
-            _logger.LogDebug("Data Record (Template {TemplateId}): {Values}", record.TemplateId, values);
-        }
+        //// 示例：打印一些关键信息
+        //foreach (var record in messageEntry.DataRecords)
+        //{
+        //    var values = string.Join(", ", record.FieldValues.Select(kv => $"{kv.Key}={kv.Value}"));
+        //    _logger.LogDebug("Data Record (Template {TemplateId}): {Values}", record.TemplateId, values);
+        //}
 
         // 模拟异步处理
         await Task.Delay(1, cancellationToken);

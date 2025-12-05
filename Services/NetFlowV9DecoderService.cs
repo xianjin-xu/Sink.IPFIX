@@ -37,7 +37,7 @@ public sealed class NetFlowV9DecoderService
         }
         
         // 检查版本号
-        ushort version = DecoderHelper.ReadUInt16(packet, 0);
+        ushort version = DecodeParser.ReadUInt16(packet, 0);
         if (version != 9) 
         {
             _logger?.LogWarning("Invalid NetFlow version: {Version} from {Remote}", version, remote);
@@ -45,11 +45,11 @@ public sealed class NetFlowV9DecoderService
         }
         
         // 检查消息长度
-        int declaredCount = DecoderHelper.ReadUInt16(packet, 2);
-        uint sysUpTime = DecoderHelper.ReadUInt32(packet, 4);
-        uint unixSecs = DecoderHelper.ReadUInt32(packet, 8);
-        uint sequenceNumber = DecoderHelper.ReadUInt32(packet, 12);
-        uint sourceId = DecoderHelper.ReadUInt32(packet, 16);
+        int declaredCount = DecodeParser.ReadUInt16(packet, 2);
+        uint sysUpTime = DecodeParser.ReadUInt32(packet, 4);
+        uint unixSecs = DecodeParser.ReadUInt32(packet, 8);
+        uint sequenceNumber = DecodeParser.ReadUInt32(packet, 12);
+        uint sourceId = DecodeParser.ReadUInt32(packet, 16);
 
         messageEntry.ExportTime = unixSecs;
         messageEntry.SequenceNumber = sequenceNumber;
@@ -66,8 +66,8 @@ public sealed class NetFlowV9DecoderService
         {
             if (offset + 8 > packet.Length) break;
             
-            ushort flowsetId = DecoderHelper.ReadUInt16(packet, offset);
-            ushort flowsetLength = DecoderHelper.ReadUInt16(packet, offset + 2);
+            ushort flowsetId = DecodeParser.ReadUInt16(packet, offset);
+            ushort flowsetLength = DecodeParser.ReadUInt16(packet, offset + 2);
             
             if (flowsetLength < 4) break;
             
@@ -112,8 +112,8 @@ public sealed class NetFlowV9DecoderService
         int pos = 0;
         while (pos + 4 <= data.Length)
         {
-            ushort templateId = DecoderHelper.ReadUInt16(data, pos);
-            ushort fieldCount = DecoderHelper.ReadUInt16(data, pos + 2);
+            ushort templateId = DecodeParser.ReadUInt16(data, pos);
+            ushort fieldCount = DecodeParser.ReadUInt16(data, pos + 2);
             pos += 4;
 
             if (pos + fieldCount * 4 > data.Length) 
@@ -126,8 +126,8 @@ public sealed class NetFlowV9DecoderService
             for (int i = 0; i < fieldCount; i++)
             {
                 if (pos + 4 > data.Length) break;
-                ushort type = DecoderHelper.ReadUInt16(data, pos);
-                ushort len = DecoderHelper.ReadUInt16(data, pos + 2);
+                ushort type = DecodeParser.ReadUInt16(data, pos);
+                ushort len = DecodeParser.ReadUInt16(data, pos + 2);
                 pos += 4;
                 fields.Add(new Field(type, len));
             }
@@ -146,9 +146,9 @@ public sealed class NetFlowV9DecoderService
         int pos = 0;
         while (pos + 6 <= data.Length)
         {
-            ushort templateId = DecoderHelper.ReadUInt16(data, pos);
-            ushort scopeLength = DecoderHelper.ReadUInt16(data, pos + 2);
-            ushort optionLength = DecoderHelper.ReadUInt16(data, pos + 4);
+            ushort templateId = DecodeParser.ReadUInt16(data, pos);
+            ushort scopeLength = DecodeParser.ReadUInt16(data, pos + 2);
+            ushort optionLength = DecodeParser.ReadUInt16(data, pos + 4);
             pos += 6;
 
             int scopeCount = scopeLength / 4;
@@ -167,8 +167,8 @@ public sealed class NetFlowV9DecoderService
             for (int i = 0; i < scopeCount; i++)
             {
                 if (pos + 4 > data.Length) break;
-                ushort type = DecoderHelper.ReadUInt16(data, pos);
-                ushort len = DecoderHelper.ReadUInt16(data, pos + 2);
+                ushort type = DecodeParser.ReadUInt16(data, pos);
+                ushort len = DecodeParser.ReadUInt16(data, pos + 2);
                 pos += 4;
                 fields.Add(new Field(type, len));
             }
@@ -177,8 +177,8 @@ public sealed class NetFlowV9DecoderService
             for (int i = 0; i < optionCount; i++)
             {
                 if (pos + 4 > data.Length) break;
-                ushort type = DecoderHelper.ReadUInt16(data, pos);
-                ushort len = DecoderHelper.ReadUInt16(data, pos + 2);
+                ushort type = DecodeParser.ReadUInt16(data, pos);
+                ushort len = DecodeParser.ReadUInt16(data, pos + 2);
                 pos += 4;
                 fields.Add(new Field(type, len));
             }
@@ -221,7 +221,7 @@ public sealed class NetFlowV9DecoderService
         for (int i = 0; i < recordCount; i++)
         {
             int pos = i * recordSize;
-            var record = new Dictionary<string, object>();
+            Dictionary<ushort, object>? record = new Dictionary<ushort, object>();
             
             foreach (var f in tmpl.Fields)
             {
@@ -229,32 +229,32 @@ public sealed class NetFlowV9DecoderService
                 
                 object val = f.Type switch
                 {
-                    8 => DecoderHelper.ParseIPv4(data, pos),          // sourceIPv4Address
-                    12 => DecoderHelper.ParseIPv4(data, pos),         // destinationIPv4Address
-                    7 => DecoderHelper.ReadUInt16(data, pos),         // sourceTransportPort
-                    11 => DecoderHelper.ReadUInt16(data, pos),        // destinationTransportPort
-                    4 => DecoderHelper.ReadUInt8(data, pos),          // protocolIdentifier
-                    1 => DecoderHelper.ReadUInt32(data, pos),         // octetDeltaCount (NetFlow v9中通常是32位)
-                    2 => DecoderHelper.ReadUInt32(data, pos),         // packetDeltaCount (NetFlow v9中通常是32位)
-                    5 => DecoderHelper.ReadUInt8(data, pos),          // ipTos
-                    999 => DecoderHelper.ReadUInt64(data, pos),       // flowId (自定义字段)
+                    8 => DecodeParser.ParseIPv4(data, pos),          // sourceIPv4Address
+                    12 => DecodeParser.ParseIPv4(data, pos),         // destinationIPv4Address
+                    7 => DecodeParser.ReadUInt16(data, pos),         // sourceTransportPort
+                    11 => DecodeParser.ReadUInt16(data, pos),        // destinationTransportPort
+                    4 => DecodeParser.ReadUInt8(data, pos),          // protocolIdentifier
+                    1 => DecodeParser.ReadUInt32(data, pos),         // octetDeltaCount (NetFlow v9中通常是32位)
+                    2 => DecodeParser.ReadUInt32(data, pos),         // packetDeltaCount (NetFlow v9中通常是32位)
+                    5 => DecodeParser.ReadUInt8(data, pos),          // ipTos
+                    999 => DecodeParser.ReadUInt64(data, pos),       // flowId (自定义字段)
                     // 时间戳字段 - 支持多种精度 (NetFlow v9中通常使用32位，但某些实现可能使用64位)
-                    150 => DecoderHelper.ReadUInt64(data, pos),       // flowStartMilliseconds
-                    151 => DecoderHelper.ReadUInt64(data, pos),       // flowEndMilliseconds
-                    152 => DecoderHelper.ReadUInt32(data, pos),       // flowStartSeconds (NetFlow v9中通常是32位)
-                    153 => DecoderHelper.ReadUInt32(data, pos),       // flowEndSeconds (NetFlow v9中通常是32位)
-                    154 => DecoderHelper.ReadUInt64(data, pos),       // flowStartMicroseconds
-                    155 => DecoderHelper.ReadUInt64(data, pos),       // flowEndMicroseconds
-                    156 => DecoderHelper.ReadUInt64(data, pos),       // flowStartNanoseconds
-                    157 => DecoderHelper.ReadUInt64(data, pos),       // flowEndNanoseconds
-                    16 => DecoderHelper.ReadUInt32(data, pos),        // ingressInterface
-                    14 => DecoderHelper.ReadUInt32(data, pos),        // egressInterface
-                    6 => DecoderHelper.ReadUInt32(data, pos),         // tcpControlBits
-                    184 => DecoderHelper.ReadUInt32(data, pos),       // tcpSequenceNumber
+                    150 => DecodeParser.ReadUInt64(data, pos),       // flowStartMilliseconds
+                    151 => DecodeParser.ReadUInt64(data, pos),       // flowEndMilliseconds
+                    152 => DecodeParser.ReadUInt32(data, pos),       // flowStartSeconds (NetFlow v9中通常是32位)
+                    153 => DecodeParser.ReadUInt32(data, pos),       // flowEndSeconds (NetFlow v9中通常是32位)
+                    154 => DecodeParser.ReadUInt64(data, pos),       // flowStartMicroseconds
+                    155 => DecodeParser.ReadUInt64(data, pos),       // flowEndMicroseconds
+                    156 => DecodeParser.ReadUInt64(data, pos),       // flowStartNanoseconds
+                    157 => DecodeParser.ReadUInt64(data, pos),       // flowEndNanoseconds
+                    16 => DecodeParser.ReadUInt32(data, pos),        // ingressInterface
+                    14 => DecodeParser.ReadUInt32(data, pos),        // egressInterface
+                    6 => DecodeParser.ReadUInt32(data, pos),         // tcpControlBits
+                    184 => DecodeParser.ReadUInt32(data, pos),       // tcpSequenceNumber
                     _ => $"type{f.Type}:{f.Length}B"    // 未实现字段
                 };
                 
-                record[$"t{f.Type}"] = val;
+                record[f.Type] = val;
                 pos += f.Length;
             }
             
@@ -262,15 +262,8 @@ public sealed class NetFlowV9DecoderService
             messageEntry.DataRecords.Add(new DataRecordEntry
             {
                 TemplateId = templateId,
-                Values = record
+                FieldValues = record
             });
-            
-            // 记录流数据信息
-            if (record.Count > 0)
-            {
-                var recordInfo = string.Join("  ", record.Select(kv => $"{kv.Key}={kv.Value}"));
-                _logger?.LogInformation("[NetFlow v9 Flow] {RecordInfo}", recordInfo);
-            }
         }
     }
 }

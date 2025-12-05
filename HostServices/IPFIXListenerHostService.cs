@@ -17,17 +17,19 @@ public class IPFIXListenerHostService : BackgroundService
     private UdpClient? UdpClient;
     private int trapUDPPort = 4739; // IPFIX默认端口
     private readonly BytesDecoderService _decoderService;
-    private readonly IPFIXReceiverService _receiverService;
+    private readonly TemplateSchemaService templateSchemaService;
 
     public IPFIXListenerHostService(
         IConfiguration configuration,
         ILogger<IPFIXListenerHostService> logger,
-        BytesDecoderService bytesDecoderService)
+        BytesDecoderService bytesDecoderService,
+        TemplateSchemaService templateSchemaService)
         : base()
     {
         _configuration = configuration;
         _logger = logger;
         _decoderService = bytesDecoderService;
+        this.templateSchemaService = templateSchemaService;
         //_receiverService = services.GetService(typeof(IPFIXReceiverService)) as IPFIXReceiverService 
         //    ?? throw new InvalidOperationException("IPFIXReceiverService not registered");
     }
@@ -43,8 +45,11 @@ public class IPFIXListenerHostService : BackgroundService
             UdpClient = new UdpClient(trapUDPPort);
             UdpClient.Client.ReceiveBufferSize = ipfixConfig.receiveBufferSize; // 默认1MB缓冲区
 
-            _logger.LogInformation("Started Listening for flow messages at UDP port: {Port} with buffer size: {BufferSize} bytes ...", 
-                trapUDPPort, UdpClient.Client.ReceiveBufferSize);
+            _logger.LogInformation($"Started Listening for flow messages at UDP port: {trapUDPPort} with buffer size: {UdpClient.Client.ReceiveBufferSize} bytes ...");
+
+            var lastTPLId = 0;
+            uint lastDomainId = 0;
+            var counter = 0;
 
             while (!token.IsCancellationRequested)
             {
@@ -52,24 +57,52 @@ public class IPFIXListenerHostService : BackgroundService
                 {
                     // 接收UDP消息
                     UdpReceiveResult receiveResult = await UdpClient.ReceiveAsync(token);
-
-                    // 记录接收到的消息信息
-                    _logger.LogInformation("[IPFIX] Received message from {RemoteEndPoint} with length: {Length} bytes", receiveResult.RemoteEndPoint, receiveResult.Buffer.Length);
                     
                     // 使用字节流解码器解析消息
-                    IPFIXMessageEntry? messageEntry = _decoderService.OnPacket(receiveResult.Buffer, receiveResult.RemoteEndPoint);
-                    
+                    IPFIXMessageEntry? msgEntry = _decoderService.OnPacket(receiveResult.Buffer, receiveResult.RemoteEndPoint);
+
                     // 如果解析成功，将消息投递到接收服务
-                    if (messageEntry != null && !messageEntry.IsTemplateMessage())
+                    if (msgEntry != null && !msgEntry.IsTemplateMessage() && msgEntry.DataRecords != null)
                     {
-                        _logger.LogInformation($"[IPFIX] Decoded {messageEntry.ToLogString()}");
-                        //_receiverService.EnqueueMessage(messageEntry);
+                        string format = "{0,-" + ipfixConfig.fieldColumnSize + "}";
+
+                        foreach (DataRecordEntry dataRecord in msgEntry.DataRecords!)
+                        {
+                            if ((lastTPLId != dataRecord.TemplateId || lastDomainId != msgEntry.DomainId) || counter % 100 == 0)
+                            {
+                                //打印模板 列 名称 
+                                var fieldNames = templateSchemaService.GetRunTimeElementNames(dataRecord.TemplateId, msgEntry.DomainId, msgEntry.Version);
+                                if (fieldNames != null)
+                                {
+                                    var template = string.Join(" ", fieldNames.Select(x => string.Format(format, x)));
+                                    _logger.LogInformation($"tpl-{dataRecord.TemplateId} {template}");
+                                }
+                                else
+                                {
+                                    _logger.LogWarning($"tpl-{dataRecord.TemplateId} is not found, and there was no column header name");
+                                }
+                                lastTPLId = dataRecord.TemplateId;
+                                lastDomainId = msgEntry.DomainId;
+
+                                _logger.LogInformation($"tpl-{dataRecord.TemplateId} {dataRecord.ToLogString(format)}");
+                            }
+                            else
+                            {
+                                _logger.LogInformation($"tpl-{dataRecord.TemplateId} {dataRecord.ToLogString(format)}");
+                            }
+                            counter++;
+                        }
+                    }
+                    else if (msgEntry == null) {
+                        // 记录接收到的消息信息
+                        _logger.LogWarning($"[IPFIX] Received unknown message from {receiveResult.RemoteEndPoint} with length: {receiveResult.Buffer.Length} bytes ");
                     }
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Error receiving or processing flow UDP message: {Message}", ex.Message);
+                    _logger.LogError(ex, "[IPFIX] Error with flow UDP message: {Message}", ex.Message);
                 }
+                
             }
         }
         finally
@@ -83,7 +116,6 @@ public class IPFIXListenerHostService : BackgroundService
     {
         try
         {
-            _logger.LogInformation("Started Listening for flow messages at UDP port: {Port} ...", trapUDPPort);
             await StartListening(stoppingToken);
         }
         catch (TaskCanceledException e)

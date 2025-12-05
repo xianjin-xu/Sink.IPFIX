@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+
 using System.Net;
 using System.Text;
 
@@ -6,7 +8,7 @@ namespace Sink.IPFIX.Services;
 /// <summary>
 /// 解码器辅助工具类，包含所有解码过程中使用的静态工具方法
 /// </summary>
-public static class DecoderHelper
+public static class DecodeParser
 {
     #region 二进制数据读取工具
     /// <summary>
@@ -105,17 +107,13 @@ public static class DecoderHelper
     /// <returns>读取到的字符串</returns>
     public static string ReadString(ReadOnlySpan<byte> data, int pos, int len)
     {
-        if (data == null)
-        {
-            throw new ArgumentNullException(nameof(data));
-        }
         if (pos < 0 || pos >= data.Length)
         {
-            throw new ArgumentException("指定的位置超出字节数组范围", nameof(pos));
+            return string.Empty;
         }
         if (len <= 0)
         {
-            throw new ArgumentException("读取字符串长度必须大于 0", nameof(len));
+            return string.Empty;
         }
 
         int remainingBytes = data.Length - pos;

@@ -8,6 +8,7 @@ namespace TempTest
     using NLog;
     using NLog.Extensions.Logging;
 
+    using Sink.IPFIX.Config;
     using Sink.IPFIX.Receiver;
     using Sink.IPFIX.Services;
 
@@ -95,6 +96,7 @@ namespace TempTest
                     loggingBuilder.AddConfiguration(hostContext.Configuration.GetSection("Logging"));
                     loggingBuilder.AddNLog();
                 });
+
                 // 全局注册自定义类型处理器
 
                 services.AddSingleton<TemplateSchemaService>();

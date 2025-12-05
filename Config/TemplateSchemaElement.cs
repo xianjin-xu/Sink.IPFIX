@@ -5,14 +5,23 @@ using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading.Tasks;
 
-namespace Sink.IPFIX.Receiver.Config
+namespace Sink.IPFIX.Receiver.Config;
+
+
+public class TemplateElement
 {
-    public class TemplateSchemaElement
-    {
-        public int Id { get; set; }
-        public string Name { get; set; } = string.Empty;
-        public string DataType { get; set; } = string.Empty;
-        public int Length { get; set; }
-        public string Description { get; set; } = string.Empty;
-    }
+  public ushort Id { get; set; }
+  public string Name { get; set; } = string.Empty;
+    public string FullName { get; set; } = string.Empty;
+
+    public string DataType { get; set; } = string.Empty;
+  public ushort Length { get; set; }
+  public string Description { get; set; } = string.Empty;
+}
+
+public class TemplateSchema
+{
+  public ushort Id { get; set; }
+
+  public List<TemplateElement> Elements { get; set; } = new();
 }

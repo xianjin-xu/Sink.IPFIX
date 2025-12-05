@@ -57,8 +57,18 @@ public class IPFIXMessageEntry
     /// </summary>
     public List<DataRecordEntry>? DataRecords { get; set; }
 
-    public string ToLogString() { 
-        return $"msg-{SequenceNumber} V{Version} {RemoteEndPoint} {ExportTime} {DomainId} tc={TemplateSets?.Count}, otc={OptionsTemplateSets?.Count}, dc={DataRecords?.Count}]";
+    public string[] ToLogString(string format) {
+        if (!IsTemplateMessage()) {
+
+            if (DataRecords != null)
+            {
+                DataRecords.Select(dr =>
+                {
+                    return string.Join(" ", dr.ToLogString(format));
+                });
+            }   
+        }
+        return [];
     }
 
     public bool IsTemplateMessage()
@@ -102,5 +112,10 @@ public class DataRecordEntry
     /// <summary>
     /// 数据字段值映射
     /// </summary>
-    public Dictionary<string, object> Values { get; set; } = new();
+    public Dictionary<ushort, object> FieldValues { get; set; } = new();
+
+    public string ToLogString(string format)
+    {
+        return string.Join(" ", FieldValues.Select(x => string.Format(format, x.Value)));
+    }
 }

@@ -45,7 +45,7 @@ public class IPFIXMessageEntry
     /// <summary>
     /// 模板集合
     /// </summary>
-    public Dictionary<ushort, IReadOnlyList<Field>> TemplateSets { get; set; } = default!;
+    public TemplateSet? TemplateSet { get; set; }
 
     /// <summary>
     /// 选项模板集合
@@ -73,8 +73,13 @@ public class IPFIXMessageEntry
 
     public bool IsTemplateMessage()
     {
-        return (TemplateSets != null && TemplateSets.Count > 0) || 
+        return (TemplateSet != null && TemplateSet.Fields.Count > 0) || 
                (OptionsTemplateSets != null && OptionsTemplateSets.Count > 0);
+    }
+
+    public bool IsDataMessage()
+    {
+        return DataRecords != null && DataRecords.Count > 0;
     }
 }
 

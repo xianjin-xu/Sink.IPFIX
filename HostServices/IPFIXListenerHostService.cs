@@ -62,7 +62,7 @@ public class IPFIXListenerHostService : BackgroundService
                     IPFIXMessageEntry? msgEntry = _decoderService.OnPacket(receiveResult.Buffer, receiveResult.RemoteEndPoint);
 
                     // 如果解析成功，将消息投递到接收服务
-                    if (msgEntry != null && !msgEntry.IsTemplateMessage() && msgEntry.DataRecords != null)
+                    if (msgEntry != null && msgEntry.IsDataMessage())
                     {
                         string format = "{0,-" + ipfixConfig.fieldColumnSize + "}";
 
@@ -92,6 +92,11 @@ public class IPFIXListenerHostService : BackgroundService
                             }
                             counter++;
                         }
+                    }
+                    else if (msgEntry != null && msgEntry.IsTemplateMessage())
+                    {
+                        // 记录接收到的模板消息信息
+                        _logger.LogInformation($"[IPFIX] Received template message from {receiveResult.RemoteEndPoint} with {msgEntry.TemplateSet?.Id}  template sets {msgEntry.TemplateSet?.Fields?.Count}");
                     }
                     else if (msgEntry == null) {
                         // 记录接收到的消息信息

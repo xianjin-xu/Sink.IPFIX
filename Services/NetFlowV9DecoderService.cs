@@ -89,7 +89,7 @@ public sealed class NetFlowV9DecoderService
                     ParseOptionsTemplateFlowSet(flowsetData, sourceId, messageEntry);
                     break;
                 case 2: // Template Set
-                    messageEntry.TemplateSets = ParseTemplateFlowSet(flowsetData, sourceId);
+                    messageEntry.TemplateSet = ParseTemplateFlowSet(flowsetData, sourceId);
                     break;
                 case >= 3 and <= 255: // Reserved
                     break;
@@ -106,9 +106,9 @@ public sealed class NetFlowV9DecoderService
         return messageEntry;
     }
 
-    private Dictionary<ushort, IReadOnlyList<Field>> ParseTemplateFlowSet(ReadOnlySpan<byte> data, uint sourceId)
+    private TemplateSet? ParseTemplateFlowSet(ReadOnlySpan<byte> data, uint sourceId)
     {
-        var templateDics = new Dictionary<ushort, IReadOnlyList<Field>>();
+        TemplateSet? templateSet = null;
         int pos = 0;
         while (pos + 4 <= data.Length)
         {
@@ -132,13 +132,12 @@ public sealed class NetFlowV9DecoderService
                 fields.Add(new Field(type, len));
             }
 
-            templateDics.Add(templateId, fields);
-            
-            _templates[(sourceId, templateId)] = new TemplateSet(templateId, fields);
+            templateSet = new TemplateSet(templateId, fields);
+            _templates[(sourceId, templateId)] = templateSet;
             _logger?.LogInformation("[NetFlow v9 Template] source={SourceId}  id={TemplateId}  fields={FieldCount}", 
                 sourceId, templateId, fieldCount);
         }
-        return templateDics;
+        return templateSet;
     }
 
     private void ParseOptionsTemplateFlowSet(ReadOnlySpan<byte> data, uint sourceId, IPFIXMessageEntry messageEntry)

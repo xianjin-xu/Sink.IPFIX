@@ -1,4 +1,4 @@
-namespace TempTest
+namespace Sink.IPFIX.Receiver
 {
     using Microsoft.Extensions.Configuration;
     using Microsoft.Extensions.DependencyInjection;
@@ -110,6 +110,4 @@ namespace TempTest
             return host;
         }
     }
-
-   
 }

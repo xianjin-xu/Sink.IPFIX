@@ -3,7 +3,10 @@ using Microsoft.Extensions.Logging;
 using Sink.IPFIX.Models;
 
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Data;
 using System.Net;
+using System.Text;
 
 namespace Sink.IPFIX.Services;
 
@@ -94,7 +97,7 @@ public sealed class IPFIXV10DecoderService
                     ParseOptionsTemplateSet(setData, domainId, messageEntry);
                     break;
                 case 2: // Template Set
-                    messageEntry.TemplateSets = ParseTemplateSet(setData, domainId);
+                    messageEntry.TemplateSet = ParseTemplateSet(seq, setData, domainId); 
                     break;
                 case >= 3 and <= 255: // Reserved
                     _logger?.LogWarning($"[IPFIX][msg-{seq}] size:{dataLen} skip parse Reserved by unknow setid={setOrtplId} ");
@@ -102,7 +105,7 @@ public sealed class IPFIXV10DecoderService
                 case >= 256: // Data Set
                     if (setOrtplId >= short.MaxValue)
                     {
-                        _logger?.LogWarning($"[IPFIX][msg-{seq}] size:{dataLen} skip parse by invalid templateId={setOrtplId} ");
+                        _logger?.LogWarning($"[IPFIX][msg-{seq}] size:{dataLen} skip parse by invalid templateId={setOrtplId} domainId={domainId}");
                     }
                     else {
                         TemplateSet? template = _templateSchemaService.GetTemplateSet(setOrtplId, domainId, version);
@@ -133,7 +136,6 @@ public sealed class IPFIXV10DecoderService
             ushort fieldCount = DecodeParser.ReadUInt16(data, pos + 2);
             ushort scopeCount = DecodeParser.ReadUInt16(data, pos + 4);
             pos += 6;
-
             var fields = new List<Field>(fieldCount);
             for (int i = 0; i < fieldCount; i++)
             {
@@ -161,79 +163,124 @@ public sealed class IPFIXV10DecoderService
 
 
     #region Template 解析
-    private Dictionary<ushort, IReadOnlyList<Field>> ParseTemplateSet(ReadOnlySpan<byte> data, uint domainId)
+    private TemplateSet? ParseTemplateSet(uint seq, ReadOnlySpan<byte> data, uint domainId)
     {
-        var templateDics = new Dictionary<ushort, IReadOnlyList<Field>>();
+        ushort tplId = 0;
+        ushort fieldCount = 0;
+        TemplateSet? templateSet = null;
         int pos = 0;
         while (pos + 4 <= data.Length)
         {
-            ushort tplId = DecodeParser.ReadUInt16(data, pos);
-            ushort fieldCount = DecodeParser.ReadUInt16(data, pos + 2);
-            pos += 4;
-            var fields = new List<Field>(fieldCount);
-            for (int i = 0; i < fieldCount; i++)
+            tplId = DecodeParser.ReadUInt16(data, pos);
+            fieldCount = DecodeParser.ReadUInt16(data, pos + 2);
+            // Field Count字段被设置为0xFFFF（即十进制65535）；
+            //没有后续的Field Specifier（字段描述符）（因为不需要定义新字段）；
+            //作用：通知Collector删除之前缓存的、对应Template ID的模板（即该模板不再有效）。
+            if (fieldCount >= short.MaxValue)
             {
-                if (pos + 4 > data.Length) break;
-                ushort type = DecodeParser.ReadUInt16(data, pos);
-                ushort len = DecodeParser.ReadUInt16(data, pos + 2);
+                _logger?.LogWarning($"[IPFIX][msg-{seq}] size:{data.Length} Template Withdrawal for tplId={tplId} domainId={domainId} fieldCount={fieldCount}");
                 pos += 4;
-                // 处理可变长
-                if (len == 0xFFFF) len = 0; // 实际长度在 Data 里
-                fields.Add(new Field(type, len));
+                //_templateSchemaService.RemoveTemplate(new TemplateKey(tplId, domainId, version));
+                break;
             }
-            templateDics.Add(tplId, fields);
-            var templateKey = new TemplateKey(tplId, 0, version);
-            _templateSchemaService.AddTemplate(templateKey, new TemplateSet(tplId, fields));
-            
-            // 打印模板详细信息
-            _logger?.LogInformation($"[IPFIX] parse template-{tplId} domainId={domainId} fieldCount={fieldCount}");
-            
-            // 使用TemplateSchemaService获取字段名称并打印详细信息
-            fields.ForEach(f => {
-                var element = _templateSchemaService.GetElement(tplId, f.Type);
-                if (element != null)
+            else if (tplId >= short.MaxValue)
+            {
+                _logger?.LogWarning($"[IPFIX][msg-{seq}] size:{data.Length} TemplateId value is too big, tplId={tplId} domainId={domainId} fieldCount={fieldCount}");
+                pos += 4;
+                break;
+            }
+            else {
+                pos += 4;
+                var fields = new List<Field>(fieldCount);
+                for (int i = 0; i < fieldCount; i++)
                 {
-                    if (f.Length == element.Length) {
-                    _logger?.LogInformation($"  tpl-{tplId} {f.Type}-{element.FullName}({element.DataType})-{f.Length}");
+                    if (pos + 4 > data.Length) break;
+                    ushort type = DecodeParser.ReadUInt16(data, pos);
+                    ushort len = DecodeParser.ReadUInt16(data, pos + 2);
+                    pos += 4;
+                    // 处理可变长
+                    if (len == 0xFFFF) len = 0; // 实际长度在 Data 里
+                    fields.Add(new Field(type, len));
+                }
+                var templateKey = new TemplateKey(tplId, domainId, version);
+                templateSet = new TemplateSet(tplId, fields);
+                _templateSchemaService.AddTemplate(templateKey, templateSet);
 
-                    } else {
-                        _logger?.LogWarning($"  tpl-{tplId} {f.Type}-{element.FullName}({element.DataType})-{f.Length} - element length mismatch: {element.Length}");
+                // 打印模板详细信息
+                _logger?.LogInformation($"[IPFIX] parse template-{tplId} domainId={domainId} fieldCount={fieldCount}");
+
+                // 使用TemplateSchemaService获取字段名称并打印详细信息
+                fields.ForEach(f => {
+                    var element = _templateSchemaService.GetElement(tplId, f.Type);
+                    if (element != null)
+                    {
+                        if (f.Length == element.Length)
+                        {
+                            _logger?.LogInformation($"  tpl-{tplId} {f.Type}-{element.FullName}({element.DataType})-{f.Length}");
+
+                        }
+                        else
+                        {
+                            _logger?.LogWarning($"  tpl-{tplId} {f.Type}-{element.FullName}({element.DataType})-{f.Length} - element length mismatch: {element.Length}");
+                        }
                     }
-                }
-                else
-                {
-                    _logger?.LogInformation($"  tpl-{tplId} t{f.Type}-{f.Length}");
-                }
-            });
+                    else
+                    {
+                        _logger?.LogInformation($"  tpl-{tplId} t{f.Type}-{f.Length}");
+                    }
+                });
+            }
         }
-        return templateDics;
+        return templateSet;
     }
     #endregion
 
     #region Data 解析
-    private List<DataRecordEntry> ParseDataSet(TemplateSet template, ReadOnlySpan<byte> data)
+    private static List<DataRecordEntry> ParseDataSet(TemplateSet template, ReadOnlySpan<byte> data)
     {
-        List<DataRecordEntry> rst = new List<DataRecordEntry>(); 
+        List<DataRecordEntry> rst = new List<DataRecordEntry>();
         int pos = 0;
+        bool isBreakWhile = false;
         while (pos < data.Length)
         {
+            if (isBreakWhile) break;
             Dictionary<ushort, object>? record = new Dictionary<ushort, object>();
-            
+
             foreach (var f in template.Fields)
             {
-                if (pos >= data.Length) break;
+                if (pos >= data.Length)
+                {
+                    record[f.Type] = "";
+                    isBreakWhile = true;
+                    break;
+                }
                 int len = f.Length;
-                // 可变长处理
                 if (len == 0)
                 {
+                    // 如果模板定义的字段长度为0，则表示该字段是可变长度，需要先读取长度信息
                     if (pos + 2 > data.Length) break;
-                    len = DecodeParser.ReadUInt16(data, pos);
+                    var changedlen = DecodeParser.ReadUInt16(data, pos);
                     pos += 2;
-                }
-                if (pos + len > data.Length) break;
 
-                //object val = ParseFieldValue(data, pos, f, len);
-                object val = ParseFieldValueByType(data, pos, f);
+                    if (changedlen == 0)
+                    {
+                        record[f.Type] = "";
+                        continue;   // 空数据，跳过解析（不读取数据）
+                    }
+                    else
+                    {
+                        len = changedlen;
+                    }
+                }
+
+                if (pos + len > data.Length)
+                {
+                    record[f.Type] = "";
+                    isBreakWhile = true;
+                    break;
+                }
+                object val = ParseFieldValue(data, pos, f, len);
+                //object val = ParseFieldValueByType(data, pos, f);
                 // 使用TemplateSchemaService获取字段名称
                 record[f.Type] = val;
                 pos += len;
@@ -255,6 +302,11 @@ public sealed class IPFIXV10DecoderService
         //先判断字段长度，然后根据字段你业务类型判断数据的值是无符号类型好事有符号类型
         switch (f.Length)
         {
+            case 0:
+                // 可变长度，保持默认字符串表示
+                var dd0 = Encoding.UTF8.GetString(data.Slice(pos, len).ToArray());
+                val = $"type{f.Type}:{len}B {dd0}";
+                break;
             case 1:
                 val = f.Type switch
                 {
@@ -294,9 +346,9 @@ public sealed class IPFIXV10DecoderService
             case 8:
                 val = f.Type switch
                 {
-                    1 => DecodeParser.ReadUInt32(data, pos),           //octetDeltaCount (unsigned64) - 字节增量计数（8字节）
-                    2 => DecodeParser.ReadUInt32(data, pos),           //packetDeltaCount (unsigned64) - 数据包增量计数（8字节）
-                    148 => DecodeParser.ReadUInt32(data, pos),         //flowId (unsigned64)           - 自定义字段，用于唯一标识流（8字节）
+                    1 => DecodeParser.ReadUInt32(data, pos),   //octetDeltaCount (unsigned64) - 字节增量计数（8字节）
+                    2 => DecodeParser.ReadUInt32(data, pos),   //packetDeltaCount (unsigned64) - 数据包增量计数（8字节）
+                    148 => DecodeParser.ReadUInt32(data, pos), //flowId (unsigned64)   - 自定义字段，用于唯一标识流（8字节）
                     _ => DecodeParser.ReadUInt64(data, pos)
                 };
                 break;
@@ -305,7 +357,7 @@ public sealed class IPFIXV10DecoderService
                 break;
             default:
                 // 未知长度，保持默认字符串表示
-                var dd = BitConverter.ToString(data.Slice(pos, f.Length).ToArray());
+                var dd = Encoding.UTF8.GetString(data.Slice(pos, f.Length).ToArray());
                 val = $"type{f.Type}:{len}B {dd}";
                 break;
         }
@@ -328,6 +380,7 @@ public sealed class IPFIXV10DecoderService
             9 => DecodeParser.ReadUInt64(data, pos),         // 可根据实际含义修改解析方法
             11 => DecodeParser.ReadUInt16(data, pos),        // destinationTransportPort
             12 => DecodeParser.ParseIPv4(data, pos),         // destinationIPv4Address
+            13 => DecodeParser.ReadUInt8(data, pos),         //destinationIPv4PrefixLength
             14 => DecodeParser.ReadUInt32(data, pos),        // egressInterface
             15 => DecodeParser.ParseIPv4(data, pos),        // ipNextHopIPv4Address
             18 => DecodeParser.ParseIPv4(data, pos),        // The IPv4 address of the next (adjacent) BGP hop.

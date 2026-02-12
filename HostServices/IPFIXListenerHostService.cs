@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 
 using Sink.IPFIX.Config;
 using Sink.IPFIX.Models;
+using Sink.IPFIX.Receiver.Templates;
 using Sink.IPFIX.Services;
 
 using System.Net.Sockets;
@@ -12,22 +13,23 @@ namespace Sink.IPFIX.Receiver;
 
 public class IPFIXListenerHostService : BackgroundService
 {
-    private readonly IConfiguration _configuration;
     private readonly ILogger<IPFIXListenerHostService> _logger;
     private UdpClient? UdpClient;
     private int trapUDPPort = 4739; // IPFIX默认端口
-    private readonly BytesDecoderService _decoderService;
-    private readonly TemplateSchemaService templateSchemaService;
+    private readonly BytesReceiverService _decoderService;
+    private readonly TemplateElementsService templateSchemaService;
+
+    private readonly IPFIXConfigurations ipfixConfig;
 
     public IPFIXListenerHostService(
-        IConfiguration configuration,
         ILogger<IPFIXListenerHostService> logger,
-        BytesDecoderService bytesDecoderService,
-        TemplateSchemaService templateSchemaService)
+        IPFIXConfigurations ipfixConfigurations,
+        BytesReceiverService bytesDecoderService,
+        TemplateElementsService templateSchemaService)
         : base()
     {
-        _configuration = configuration;
         _logger = logger;
+        ipfixConfig = ipfixConfigurations;
         _decoderService = bytesDecoderService;
         this.templateSchemaService = templateSchemaService;
         //_receiverService = services.GetService(typeof(IPFIXReceiverService)) as IPFIXReceiverService 
@@ -38,18 +40,19 @@ public class IPFIXListenerHostService : BackgroundService
     {
         try
         {
-            var ipfixConfig = _configuration.GetSection("IPFIX").Get<IPFIXConfigurations>()!;
             trapUDPPort = ipfixConfig.listenUDPPort;
             
             // 设置较大的接收缓冲区以处理大型IPFIX消息
             UdpClient = new UdpClient(trapUDPPort);
-            UdpClient.Client.ReceiveBufferSize = ipfixConfig.receiveBufferSize; // 默认1MB缓冲区
+            UdpClient.Client.ReceiveBufferSize = ipfixConfig.udpBufferSize; // 默认1MB缓冲区
 
             _logger.LogInformation($"Started Listening for flow messages at UDP port: {trapUDPPort} with buffer size: {UdpClient.Client.ReceiveBufferSize} bytes ...");
 
             var lastTPLId = 0;
             uint lastDomainId = 0;
             var counter = 0;
+
+            string format = "{0,-" + ipfixConfig.fieldColumnSize + "}";
 
             while (!token.IsCancellationRequested)
             {
@@ -59,16 +62,14 @@ public class IPFIXListenerHostService : BackgroundService
                     UdpReceiveResult receiveResult = await UdpClient.ReceiveAsync(token);
                     
                     // 使用字节流解码器解析消息
-                    IPFIXMessageEntry? msgEntry = _decoderService.OnPacket(receiveResult.Buffer, receiveResult.RemoteEndPoint);
+                    MessageEntry? msgEntry = _decoderService.OnPacket(receiveResult.Buffer, receiveResult.RemoteEndPoint);
 
                     // 如果解析成功，将消息投递到接收服务
                     if (msgEntry != null && msgEntry.IsDataMessage())
                     {
-                        string format = "{0,-" + ipfixConfig.fieldColumnSize + "}";
-
                         foreach (DataRecordEntry dataRecord in msgEntry.DataRecords!)
                         {
-                            if ((lastTPLId != dataRecord.TemplateId || lastDomainId != msgEntry.DomainId) || counter % 100 == 0)
+                            if ((lastTPLId != dataRecord.TemplateId || lastDomainId != msgEntry.DomainId) || (ipfixConfig.DebugCounter > 0 && counter % ipfixConfig.DebugCounter == 0))
                             {
                                 //打印模板 列 名称 
                                 var fieldNames = templateSchemaService.GetRunTimeElementNames(dataRecord.TemplateId, msgEntry.DomainId, msgEntry.Version);
@@ -96,9 +97,10 @@ public class IPFIXListenerHostService : BackgroundService
                     else if (msgEntry != null && msgEntry.IsTemplateMessage())
                     {
                         // 记录接收到的模板消息信息
-                        _logger.LogInformation($"[IPFIX] Received template message from {receiveResult.RemoteEndPoint} with {msgEntry.TemplateSet?.Id}  template sets {msgEntry.TemplateSet?.Fields?.Count}");
+                        _logger.LogInformation($"[IPFIX] Received template message from {receiveResult.RemoteEndPoint} with tpl-{msgEntry.TemplateSet?.Id}  template fields {msgEntry.TemplateSet?.Fields?.Count}");
                     }
-                    else if (msgEntry == null) {
+                    else if (msgEntry == null)
+                    {
                         // 记录接收到的消息信息
                         _logger.LogWarning($"[IPFIX] Received unknown message from {receiveResult.RemoteEndPoint} with length: {receiveResult.Buffer.Length} bytes ");
                     }

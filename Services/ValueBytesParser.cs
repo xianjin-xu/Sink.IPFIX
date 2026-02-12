@@ -8,7 +8,7 @@ namespace Sink.IPFIX.Services;
 /// <summary>
 /// 解码器辅助工具类，包含所有解码过程中使用的静态工具方法
 /// </summary>
-public static class DecodeParser
+public static class ValueBytesParser
 {
     #region 二进制数据读取工具
     /// <summary>

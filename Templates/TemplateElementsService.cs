@@ -8,15 +8,20 @@ using Sink.IPFIX.Receiver.Config;
 using System.Collections.Concurrent;
 using System.Text.Json;
 
-namespace Sink.IPFIX.Services;
+namespace Sink.IPFIX.Receiver.Templates;
 
 
-public class TemplateSchemaService
+public class TemplateElementsService: IDisposable
 {
     private readonly bool skipDomainWhenTemplateKey = true;
     private ILogger logger;
     private IPFIXConfigurations ipfixConfig;
 
+    /// <summary>
+    /// 模板添加事件
+    /// </summary>
+    public event IPFIXTemplateEventHandler TemplateAddEvents;
+    private TemplateEventObserver eventObserver;
     private Dictionary<ushort, Dictionary<ushort, TemplateElement>> templateElementsDic;
 
     // (version,domainId,templateId) -> Template
@@ -29,12 +34,19 @@ public class TemplateSchemaService
     private string templatePrisistFile => ipfixConfig.templatePrisistFile;
     private string templateElementsFile => ipfixConfig.templateElementsFile;
 
-    public TemplateSchemaService(ILogger<TemplateSchemaService> logger, IConfiguration configuration)
+    public TemplateElementsService(
+        ILogger<TemplateElementsService> logger,
+        IPFIXConfigurations ipfixConfigurations,
+        TemplateEventObserver eventObserver)
     {
         this.logger = logger;
-        this.ipfixConfig = configuration.GetSection("IPFIX").Get<IPFIXConfigurations>()!;
+        ipfixConfig = ipfixConfigurations;
         LoadSchema();
         LoadTemplateCachedFile();
+
+        // 注册模板打印观察者
+        this.eventObserver = eventObserver;
+        TemplateAddEvents += eventObserver.OnTemplateAdded;
     }
 
     private void LoadSchema()
@@ -115,7 +127,7 @@ public class TemplateSchemaService
         }
     }
 
-    public void AddTemplate(TemplateKey templateKey, TemplateSet templateSet)
+    public void AddTemplate(TemplateKey templateKey, TemplateSet templateSet, uint msgSeqNumber)
     {
         if (skipDomainWhenTemplateKey) {
             templateKey = new TemplateKey(templateKey.TplId, 0, templateKey.Version);
@@ -123,6 +135,18 @@ public class TemplateSchemaService
         _runtimeOfTemplates[templateKey] = templateSet;
 
         SaveTemplateCacheFile();
+
+        // 触发模板添加事件
+        OnTemplateAdded(new TemplateEventArgs(templateKey, templateSet, msgSeqNumber));
+    }
+
+    /// <summary>
+    /// 触发模板添加事件
+    /// </summary>
+    /// <param name="e">事件参数</param>
+    protected virtual void OnTemplateAdded(TemplateEventArgs e)
+    {
+        this.TemplateAddEvents?.Invoke(this, e);
     }
 
     public TemplateSet? GetTemplateSet(TemplateKey templateKey)
@@ -208,5 +232,13 @@ public class TemplateSchemaService
     {
         var element = GetElement(tplId, fieldId);
         return element != null ? element.Name : $"t{fieldId}";
+    }
+
+    public void Dispose()
+    {
+        this.TemplateAddEvents -= eventObserver.OnTemplateAdded;
+        _runtimeOfTemplates.Clear();
+        _optsTemplates.Clear();
+        _runtimeTemplateNames.Clear();
     }
 }

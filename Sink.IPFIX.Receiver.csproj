@@ -8,7 +8,7 @@
     <Platforms>AnyCPU;x64</Platforms>
     <DebugType>full</DebugType>
     <DebugSymbols>true</DebugSymbols>
-    <StartupObject>Sink.IPFIX.Receiver.TestProgram</StartupObject>
+    <StartupObject>Sink.IPFIX.Receiver.Program</StartupObject>
   </PropertyGroup>
 
   <ItemGroup>

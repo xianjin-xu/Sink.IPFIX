@@ -4,13 +4,16 @@ namespace Sink.IPFIX.Receiver
     using Microsoft.Extensions.DependencyInjection;
     using Microsoft.Extensions.Hosting;
     using Microsoft.Extensions.Logging;
+    using Microsoft.Extensions.Options;
 
     using NLog;
     using NLog.Extensions.Logging;
 
     using Sink.IPFIX.Config;
     using Sink.IPFIX.Receiver;
+    using Sink.IPFIX.Receiver.Templates;
     using Sink.IPFIX.Services;
+    using Sink.IPFIX.Services.TimeWindowEngine;
 
     using System;
     using System.Net.Sockets;
@@ -97,12 +100,30 @@ namespace Sink.IPFIX.Receiver
                     loggingBuilder.AddNLog();
                 });
 
-                // 全局注册自定义类型处理器
+                // 注册 IPFIX 配置
+                services.Configure<IPFIXConfigurations>(hostContext.Configuration.GetSection("IPFIX"));
+                services.AddSingleton<IPFIXConfigurations>(sp => 
+                    sp.GetRequiredService<IOptions<IPFIXConfigurations>>().Value);
 
-                services.AddSingleton<TemplateSchemaService>();
-                services.AddSingleton<IPFIXV10DecoderService>();
-                services.AddSingleton<NetFlowV9DecoderService>();
-                services.AddSingleton<BytesDecoderService>();
+                //配置时间窗口引擎
+                //services.Configure<TimeWindowConfiguration>(sp => sp.GetRequiredService<IPFIXConfigurations>().TimeWindowConfig);
+
+                // 注册时间窗口引擎（基础引擎和装饰器引擎）
+                services.AddSingleton<TimeWindowCalculateEngine>();
+                //services.AddSingleton<ITimeWindowEngine>(sp =>
+                //    new AggregatedTimeWindowEngine(
+                //        sp.GetRequiredService<TimeWindowEngine>(),
+                //        sp.GetRequiredService<ILogger<AggregatedTimeWindowEngine>>(),
+                //        sp.GetRequiredService<IOptions<TimeWindowConfiguration>>()
+                //    ));
+
+                // 全局注册自定义类型处理器
+                services.AddSingleton<TemplateEventObserver>();
+                services.AddSingleton<TemplateElementsService>();
+                services.AddSingleton<IPFIXCalculateService>();
+                services.AddSingleton<IPFIXV10BytesDecoder>();
+                services.AddSingleton<NetFlowV9BytesDecoder>();
+                services.AddSingleton<BytesReceiverService>();
 
                 services.AddHostedService<IPFIXListenerHostService>();
             })
